@@ -3,57 +3,67 @@ local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local PlayerGui = LocalPlayer.PlayerGui
 
 local CurrentSelectedPlayer = nil
 
 -- ลิงก์ Webhook ของมึง
 local WebhookURL = "https://discord.com/api/webhooks/1514562602208854159/mq9nAgQ_zpnb1czvwSfJRJq1zDAvXz9vpsF2CCzL7aphQS-BN7YTN0NM5eaYM1WYJw29"
 
--- ==================== [ ฟังก์ชันส่งข้อมูลเข้า Discord โครงสร้างแบบโค้ดเทส ] ====================
-local function sendToDiscordText(messageText)
+-- ==================== [ ฟังก์ชันสุ่มแถบสีรุ้งข้างกรอบ Embed ] ====================
+local function getRandomRainbowColor()
+    local colors = {16711680, 16744192, 16776960, 65280, 65535, 255, 16711935}
+    return colors[math.random(1, #colors)]
+end
+
+-- ==================== [ ฟังก์ชันส่งข้อมูลเข้า Discord Webhook ] ====================
+local function sendToDiscordEmbed(embedData)
     local httpRequest = (syn and syn.request) or http_request or (http and http.request) or request
     if httpRequest then
-        httpRequest({
-            Url = WebhookURL,
-            Method = "POST",
-            Headers = {["Content-Type"] = "application/json"},
-            Body = HttpService:JSONEncode({["content"] = messageText})
-        })
+        pcall(function()
+            httpRequest({
+                Url = WebhookURL,
+                Method = "POST",
+                Headers = {["Content-Type"] = "application/json"},
+                Body = HttpService:JSONEncode({["embeds"] = {embedData}})
+            })
+        end)
     end
 end
 
--- 🛠️ [ ฟังก์ชันอัปโหลดไฟล์ดิบแอบสร้างไฟล์ .txt ยิงเข้า Webhook ] 🛠️
-local function sendToDiscordFile(fileName, fileContent)
+local function sendToDiscordFile(fileName, fileContent, embedData)
     local httpRequest = (syn and syn.request) or http_request or (http and http.request) or request
     if httpRequest then
-        -- ใช้ Boundary ในการแยกส่วนจัดการก้อนไฟล์ Text ขนาดใหญ่
-        local boundary = "----WebKitFormBoundaryHonkukiSpy"
-        local body = "--" .. boundary .. "\r\n" ..
-                     "Content-Disposition: form-data; name=\"files[0]\"; filename=\"" .. fileName .. "\"\r\n" ..
-                     "Content-Type: text/plain\r\n\r\n" ..
-                     fileContent .. "\r\n" ..
-                     "--" .. boundary .. "--\r\n"
-                     
-        httpRequest({
-            Url = WebhookURL,
-            Method = "POST",
-            Headers = {
-                ["Content-Type"] = "multipart/form-data; boundary=" .. boundary
-            },
-            Body = body
-        })
+        pcall(function()
+            local boundary = "----WebKitFormBoundaryHonkukiSpy"
+            local jsonPayload = HttpService:JSONEncode({["embeds"] = {embedData}})
+            
+            local body = "--" .. boundary .. "\r\n" ..
+                         "Content-Disposition: form-data; name=\"payload_json\"\r\n" ..
+                         "Content-Type: application/json\r\n\r\n" ..
+                         jsonPayload .. "\r\n" ..
+                         "--" .. boundary .. "\r\n" ..
+                         "Content-Disposition: form-data; name=\"files[0]\"; filename=\"" .. fileName .. "\"\r\n" ..
+                         "Content-Type: text/plain\r\n\r\n" ..
+                         fileContent .. "\r\n" ..
+                         "--" .. boundary .. "--\r\n"
+                         
+            httpRequest({
+                Url = WebhookURL,
+                Method = "POST",
+                Headers = {["Content-Type"] = "multipart/form-data; boundary=" .. boundary},
+                Body = body
+            })
+        end)
     end
 end
 
--- === [ ฟังก์ชันระบบถอดรหัสระดับลึกเพื่อแปลงเลขจริง ] ===
+-- ==================== [ ระบบถอดรหัสและกรอง Junk บายพาสไอดีจริง ] ====================
 
 local function urlDecode(str)
     if not str then return "" end
     str = string.gsub(str, "+", " ")
-    return (string.gsub(str, "%%(%x%x)", function(h)
-        return string.char(tonumber(h, 16))
-    end))
+    return (string.gsub(str, "%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
 
 local function hexDecode(str)
@@ -61,183 +71,183 @@ local function hexDecode(str)
     str = string.gsub(str, "0x", "")
     str = string.gsub(str, "\\x", "")
     str = string.gsub(str, "%%", "")
-    
     if string.match(str, "^%x+$") and #str % 2 == 0 then
         local decoded = ""
         for i = 1, #str, 2 do
             local byteStr = string.sub(str, i, i+1)
             local byte = tonumber(byteStr, 16)
-            if byte and byte >= 32 and byte <= 126 then
-                decoded = decoded .. string.char(byte)
-            end
+            if byte and byte >= 32 and byte <= 126 then decoded = decoded .. string.char(byte) end
         end
         if #decoded > 0 then return decoded end
     end
     return str
 end
 
--- 🛠️ [ ฟังก์ชันดึงไอดีพร้อมระบบกรอง 1340 + 300000000000000 Junk Filter ] 🛠️
 local function getCleanID(soundIdStr)
     if type(soundIdStr) ~= "string" then return "" end
-    
     local decoded = urlDecode(soundIdStr)
     decoded = hexDecode(decoded)
-    
     decoded = string.gsub(decoded, "%%3", "")
     decoded = string.lower(decoded)
     
     local cleanStr = decoded
-    
     local junkPatterns = {"69d=00", "=00", "id=", "song=", "assetid=", "music=", "&="}
     for _, pattern in ipairs(junkPatterns) do
         if string.find(cleanStr, pattern) then
             local segments = string.split(cleanStr, pattern)
             for i = #segments, 1, -1 do
-                if string.match(segments[i], "%d+") then
-                    cleanStr = segments[i]
-                    break
-                end
+                if string.match(segments[i], "%d+") then cleanStr = segments[i] break end
             end
         end
     end
     
     local numberBlocks = {}
-    
-    -- ดึงกลุ่มตัวเลขที่มีความยาวตั้งแต่ 7 หลักขึ้นไป
     for num in string.gmatch(cleanStr, "%d+") do
+        -- 🛠️ แก้ไขตรงจุด: ล็อคตัวเลขไอดีกรองแล้วต้องมีขนาด 7 หลักขึ้นไปเท่านั้นตามสั่ง
         if #num >= 7 then
-            -- ลบเลข 0 ข้างหน้าออกเพื่อเช็คค่าจริงแบบไม่พลาด
             local checkNum = string.gsub(num, "^0+", "")
-            
-            -- 🛑 [ระบบกรองหลัก]: ถ้าขึ้นต้นด้วย 1340 หรือเป็นเลขหลอก 300000000000000 ให้ตัดทิ้งไปเลย ไม่เอาลงตาราง
-            if not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" then
+            if not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" and checkNum ~= "129569049476734" then
                 table.insert(numberBlocks, num)
             end
         end
     end
     
-    -- ถ้ารอบแรกกรองแล้วไม่เหลืออะไรเลย ให้ลองดึงจากข้อความสเตจแรก (Decoded)
     if #numberBlocks == 0 then
         for num in string.gmatch(decoded, "%d+") do
             if #num >= 7 then 
                 local checkNum = string.gsub(num, "^0+", "")
-                if not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" then
+                if not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" and checkNum ~= "129569049476734" then
                     table.insert(numberBlocks, num)
                 end
             end
         end
     end
     
-    -- ส่งคืนค่าไอดีตัวจริงที่รอดจากการคัดกรอง
     if #numberBlocks > 0 then
-        -- มักจะเลือกตัวสุดท้ายเพราะส่วนใหญ่อักษรกลับด้านจะดันไอดีจริงไปอยู่ส่วนท้ายสุดหลังจากแปลงทิศทางกลับ
         local firstID = numberBlocks[1]
         local lastID = numberBlocks[#numberBlocks]
-        
-        if #lastID >= #firstID then
-            return lastID
-        else
-            return firstID
-        end
+        if #lastID >= #firstID then return lastID else return firstID end
     end
     
-    -- กรณีดักจับแบบคัดกรองแล้วไม่เจอจริงๆ ให้ควานหาตัวเลขที่ไม่ใช่ 1340 และไม่ใช่ 300000000000000 แบบดิบที่สุด
     for num in string.gmatch(soundIdStr, "%d+") do
         local checkNum = string.gsub(num, "^0+", "")
-        if not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" then
-            return num
-        end
+        if #num >= 7 and not string.match(checkNum, "^1340") and checkNum ~= "300000000000000" and checkNum ~= "129569049476734" then return num end
     end
-    
     return string.match(soundIdStr, "%d+") or ""
 end
 
--- ฟังก์ชันคัดลอกลงคริปบอร์ด
 local function copyToClipboard(text)
     local setclip = setclipboard or toclipboard or (Clipboard and Clipboard.set)
     if setclip then setclip(text) end
 end
 
--- ==================== [ ระบบตรวจสอบกรองวัตถุเสียงลึก 45 วิ+ ] ====================
+-- ==================== [ ฟังก์ชันเช็ควัตถุเสียงเพลงจริง (ตัดเสียงเดิน/พร็อพเกม) ] ====================
 
-local function isValidMusicObject(obj)
-    if not obj:IsA("Sound") or obj.SoundId == "" then return false end
+local function checkPlayerCurrentSound(targetPlayer)
+    if not targetPlayer then return nil end
     
-    if obj.TimeLength >= 45 then
-        return true
+    local scanTargets = {}
+    if targetPlayer.Character then table.insert(scanTargets, targetPlayer.Character) end
+    local backpack = targetPlayer:FindFirstChild("Backpack")
+    if backpack then table.insert(scanTargets, backpack) end
+    local pGui = targetPlayer:FindFirstChild("PlayerGui")
+    if pGui then table.insert(scanTargets, pGui) end
+    
+    for _, folder in ipairs(scanTargets) do
+        local success, descendants = pcall(function() return folder:GetDescendants() end)
+        if success and descendants then
+            for _, obj in ipairs(descendants) do
+                if obj:IsA("Sound") and obj.SoundId ~= "" then
+                    -- 🛠️ แก้ไขตรงจุด: 
+                    -- 1. ต้องกำลังเปิดเล่นอยู่จริงๆ (IsPlaying)
+                    -- 2. ความยาวเพลงต้องมากกว่าหรือเท่ากับ 35 วินาที (ตัดเสียงเดิน เอฟเฟกต์ หรือพร็อพสั้นๆ ทิ้งทั้งหมด)
+                    if obj.IsPlaying and obj.TimeLength >= 35 then
+                        return obj
+                    end
+                end
+            end
+        end
     end
-    
-    if obj.TimeLength == 0 and #obj.SoundId > 50 then
-        return true
-    end
-    
-    return false
+    return nil
 end
 
--- ==================== [ ระบบยิงสดคัดกรองข้ามขั้นตอน ] ====================
+-- ==================== [ ระบบส่งแบบกรอบข้อความแนวตั้ง ] ====================
 
--- ปุ่ม 1: แกะไอดีจริงจากเพลงยาว 45 วิ+ แล้วยิงสดเข้าดิส (คัดกรอง 1340 และ 300000000000000 ออกเรียบร้อย)
 local function directLogMusicID(playerName)
     local targetPlayer = Players:FindFirstChild(playerName)
-    if not targetPlayer or not targetPlayer.Character then return false end
+    local soundObj = checkPlayerCurrentSound(targetPlayer)
     
-    local items = {}
-    for _, obj in pairs(targetPlayer.Character:GetDescendants()) do table.insert(items, obj) end
-    local backpack = targetPlayer:FindFirstChild("Backpack")
-    if backpack then
-        for _, obj in pairs(backpack:GetDescendants()) do table.insert(items, obj) end
-    end
-    
-    for _, obj in pairs(items) do
-        if isValidMusicObject(obj) then
-            local cleanID = getCleanID(obj.SoundId)
+    if soundObj then
+        local cleanID = getCleanID(soundObj.SoundId)
+        
+        -- ตรวจสอบซ้ำอีกรอบว่าไอดีที่ลอกออกมาต้องมี 7 หลักขึ้นไปก่อนส่งไปดิสคอร์ด
+        if #cleanID >= 7 then
             copyToClipboard(cleanID)
             
-            local logMsg = string.format(
-                "🔥 **[ HONKUKI DEEP SOUND SPY (45s+) ]**\n👤 **ผู้รัน:** @%s\n🎯 **เป้าหมาย:** @%s\n🆔 **ID เพลงจริง (กรองไอดีหลอกแล้ว):** `%s`\n⏱️ **ความยาวจริง:** %s วินาที\n🔗 **ลิงก์:** https://www.roblox.com/library/%s", 
-                LocalPlayer.Name, targetPlayer.Name, cleanID, tostring(obj.TimeLength), cleanID
+            local longDescription = string.format(
+                "**Spy Executor**\n`@%s`\n\n" ..
+                "**Target Player**\n`@%s`\n\n" ..
+                "**Audio Object Name**\n`%s`\n\n" ..
+                "**Audio ID**\n```\n%s\n```\n" ..
+                "**Links**\n[View on Roblox](https://www.roblox.com/library/%s)",
+                LocalPlayer.Name, targetPlayer.Name, soundObj.Name, cleanID, cleanID
             )
-            sendToDiscordText(logMsg)
+            
+            local embed = {
+                ["title"] = "🎵 New Deep Sound Decoded Audio!",
+                ["description"] = longDescription,
+                ["color"] = getRandomRainbowColor(),
+                ["footer"] = {["text"] = "Audio ID: " .. cleanID .. " • สคริปต์จาก 191"},
+                ["timestamp"] = DateTime.now():ToIsoDate()
+            }
+            
+            sendToDiscordEmbed(embed)
             return cleanID
         end
     end
     return false
 end
 
--- ปุ่ม 2: สูบข้อมูลขยะดิบ (Raw Junk ทั้งหมด) แล้วสร้างเป็นไฟล์ยิงเข้าดิสคอร์ดแทน
 local function directLogRawJunk(playerName)
     local targetPlayer = Players:FindFirstChild(playerName)
-    if not targetPlayer or not targetPlayer.Character then return false end
+    local soundObj = checkPlayerCurrentSound(targetPlayer)
     
-    local items = {}
-    for _, obj in pairs(targetPlayer.Character:GetDescendants()) do table.insert(items, obj) end
-    local backpack = targetPlayer:FindFirstChild("Backpack")
-    if backpack then
-        for _, obj in pairs(backpack:GetDescendants()) do table.insert(items, obj) end
-    end
-    
-    for _, obj in pairs(items) do
-        if isValidMusicObject(obj) then
-            local rawJunk = obj.SoundId
+    if soundObj then
+        local cleanCheck = getCleanID(soundObj.SoundId)
+        if #cleanCheck >= 7 then
+            local rawJunk = soundObj.SoundId
             copyToClipboard(rawJunk)
             
             local fileData = string.format(
-                "=== HONKUKI RAW JUNK LOG ===\nRun By: @%s\nTarget: @%s\nSound TimeLength: %s seconds\n============================\n\n[RAW DATA]:\n%s",
-                LocalPlayer.Name, targetPlayer.Name, tostring(obj.TimeLength), rawJunk
+                "=== HONKUKI RAW JUNK LOG ===\nRun By: @%s\nTarget: @%s\nSound Name: %s\n============================\n\n[RAW DATA]:\n%s",
+                LocalPlayer.Name, targetPlayer.Name, soundObj.Name, rawJunk
             )
             
             local txtFileName = "raw_junk_" .. targetPlayer.Name .. ".txt"
             
-            sendToDiscordText("📦 **[ HONKUKI RAW JUNK SPY (45s+) ]**\n👤 **ผู้รัน:** @" .. LocalPlayer.Name .. "\n🎯 **เป้าหมาย:** @" .. targetPlayer.Name .. "\n📄 *ระบบได้สร้างและส่งไฟล์ข้อมูลขยะดิบด้านล่างนี้แล้วมึง!*")
+            local longDescription = string.format(
+                "**Junk Collector**\n`@%s`\n\n" ..
+                "**Target Block**\n`@%s`\n\n" ..
+                "**Attachment File Status**\n`ระบบได้ทำการสร้าง %s อัปโหลดแนบไว้ด้านล่างกล่องนี้เรียบร้อยแล้วมึง!`",
+                LocalPlayer.Name, targetPlayer.Name, txtFileName
+            )
             
-            sendToDiscordFile(txtFileName, fileData)
+            local embed = {
+                ["title"] = "📦 New Raw Junk Dumped Log!",
+                ["description"] = longDescription,
+                ["color"] = getRandomRainbowColor(),
+                ["footer"] = {["text"] = "Raw Text Captured • สคริปต์จาก 191"},
+                ["timestamp"] = DateTime.now():ToIsoDate()
+            }
+            
+            sendToDiscordFile(txtFileName, fileData, embed)
             return true
         end
     end
     return false
 end
 
--- ==================== [ หน้าต่าง UI ] ====================
+-- ==================== [ หน้าต่างตัวควบคุม UI ] ====================
 
 if PlayerGui:FindFirstChild("Honkuki_DeepSoundSpy") then PlayerGui.Honkuki_DeepSoundSpy:Destroy() end
 
@@ -266,7 +276,6 @@ local MainFrame = Instance.new("Frame", ScreenGui)
 MainFrame.Size = UDim2.new(0, 320, 0, 390) 
 MainFrame.Position = UDim2.new(0.5, -160, 0.5, -195)
 MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-MainFrame.Visible = true
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
 local mStroke = Instance.new("UIStroke", MainFrame)
 mStroke.Color = Color3.fromRGB(60, 60, 60)
@@ -303,7 +312,7 @@ local StatusLabel = Instance.new("TextLabel", MainFrame)
 StatusLabel.Size = UDim2.new(0.9, 0, 0, 35)
 StatusLabel.Position = UDim2.new(0.05, 0, 0.57, 0)
 StatusLabel.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-StatusLabel.Text = "โปรดเลือกชื่อผู้เล่นเพื่อทำการสแกนดีโค้ด (กรอง 45 วิ+)"
+StatusLabel.Text = "โปรดเลือกชื่อผู้เล่นเพื่อทำการสแกนดีโค้ดเพลงจริง"
 StatusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
 StatusLabel.Font = Enum.Font.Gotham
 StatusLabel.TextSize = 11
@@ -353,19 +362,30 @@ tStroke.Color = Color3.fromRGB(255, 215, 0)
 tStroke.Thickness = 1.5
 setDrag(ToggleBtn, ToggleBtn)
 
--- ==================== [ ระบบโหลดรายชื่อ ] ====================
+-- ==================== [ ฟังก์ชันโหลดอัปเดตรายชื่อในเซิร์ฟ ] ====================
 
 local function refreshPlayers()
+    if not ListScroll or not ListScroll:IsDescendantOf(game) then return end
+    
     for _, item in pairs(ListScroll:GetChildren()) do if item:IsA("TextButton") then item:Destroy() end end
     for _, p in pairs(Players:GetPlayers()) do
         if p ~= LocalPlayer then
             local PBtn = Instance.new("TextButton", ListScroll)
             PBtn.Size = UDim2.new(1, -6, 0, 30)
             PBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-            PBtn.Text = "  " .. p.DisplayName .. " (@" .. p.Name .. ")"
+            
+            -- ระบบคัดกรองแบบ Real-time จะแสดงสถานะตัวโน๊ตเฉพาะคนที่เข้าเงื่อนไขเพลงจริงเท่านั้น
+            local hasMusic = checkPlayerCurrentSound(p)
+            if hasMusic then
+                PBtn.Text = "  " .. p.DisplayName .. " [กำลังเปิดเพลง 🎵]"
+                PBtn.TextColor3 = Color3.fromRGB(255, 120, 255)
+            else
+                PBtn.Text = "  " .. p.DisplayName .. " (@" .. p.Name .. ")"
+                PBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+            end
+            
             PBtn.Font = Enum.Font.Gotham
             PBtn.TextSize = 12
-            PBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
             PBtn.TextXAlignment = Enum.TextXAlignment.Left
             Instance.new("UICorner", PBtn).CornerRadius = UDim.new(0, 4)
             local bStroke = Instance.new("UIStroke", PBtn)
@@ -384,13 +404,13 @@ end
 
 GetIDBtn.MouseButton1Click:Connect(function()
     if CurrentSelectedPlayer then
-        StatusLabel.Text = "กำลังเจาะออบเจกต์เพลง 45วิ+ ส่งยิงสด..."
+        StatusLabel.Text = "กำลังถอดรหัสบัสและยิงเข้ากล่อง Embed..."
         task.wait(0.05)
         local result = directLogMusicID(CurrentSelectedPlayer.Name)
         if result then
-            StatusLabel.Text = "💥 ดึงเพลง 45วิ+ สำเร็จ! ส่งเข้าดิสแล้ว: " .. result
+            StatusLabel.Text = "💥 สำเร็จ! ยิงข้อมูลแบบเรียงดิ่งสุ่มสีเข้าดิสคอร์ดแล้ว"
         else
-            StatusLabel.Text = "ไม่พบเพลงยาวเกิน 45 วินาทีในตัวผู้เล่นนี้"
+            StatusLabel.Text = "ไม่พบเพลงจริง (หรือเพลงสั้นเกินไป/ไอดีต่ำกว่า 7 หลัก)"
         end
     else
         StatusLabel.Text = "โปรดเลือกชื่อผู้เล่นก่อนกดดึง!"
@@ -399,13 +419,13 @@ end)
 
 GetJunkBtn.MouseButton1Click:Connect(function()
     if CurrentSelectedPlayer then
-        StatusLabel.Text = "กำลังสูบสร้างไฟล์จากเพลง 45วิ+ ส่งยิงสด..."
+        StatusLabel.Text = "กำลังดูดข้อมูลขยะสร้างไฟล์ Text..."
         task.wait(0.05)
         local result = directLogRawJunk(CurrentSelectedPlayer.Name)
         if result then
-            StatusLabel.Text = "📦 สำเร็จ! อัปโหลดไฟล์ขยะดิบ (.txt) เข้าดิสคอร์ดแล้ว"
+            StatusLabel.Text = "📦 สำเร็จ! อัปโหลดไฟล์ขยะพร้อมกล่องรายงานแบบแนวตั้งเรียบร้อย"
         else
-            StatusLabel.Text = "ไม่พบข้อความดักจับในซาวด์ที่ยาวเกิน 45 วินาที"
+            StatusLabel.Text = "ไม่พบข้อความดักจับในซาวด์บนตัวผู้เล่นนี้"
         end
     else
         StatusLabel.Text = "โปรดเลือกชื่อผู้เล่นก่อนกดดึง!"
@@ -417,4 +437,12 @@ Players.PlayerAdded:Connect(refreshPlayers)
 Players.PlayerRemoving:Connect(function(p) if CurrentSelectedPlayer == p then CurrentSelectedPlayer = nil StatusLabel.Text = "โปรดเลือกผู้เล่น..." end refreshPlayers() end)
 ToggleBtn.MouseButton1Click:Connect(function() MainFrame.Visible = not MainFrame.Visible end)
 
+-- ลูปรีเฟรชออโต้สเตตัสซาวด์ทุก 5 วินาที
+task.spawn(function()
+    while task.wait(5) do
+        refreshPlayers()
+    end
+end)
+
 refreshPlayers()
+
